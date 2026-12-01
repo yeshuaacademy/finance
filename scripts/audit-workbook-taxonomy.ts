@@ -2,9 +2,18 @@ import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { basename } from 'node:path';
 import * as XLSX from 'xlsx';
-import { auditWorkbookTaxonomy } from '../lib/import/workbookTaxonomyAudit';
+import { auditWorkbookTaxonomy, type WorkbookLabelAlias } from '../lib/import/workbookTaxonomyAudit';
 
 const args = process.argv.slice(2);
+let aliases: WorkbookLabelAlias[] = [];
+if (args[0] === '--aliases') {
+  const planPath = args[1];
+  if (!planPath) throw new Error('Missing local alias plan');
+  const plan: unknown = JSON.parse(readFileSync(planPath, 'utf8'));
+  if (!Array.isArray(plan)) throw new Error('Local alias plan must be an array');
+  aliases = plan;
+  args.splice(0, 2);
+}
 if (args.length < 6 || args.length % 3 !== 0) {
   throw new Error('Provide triples of file, sheet, expected SHA-256: original first, followed by annual workbooks.');
 }
@@ -27,4 +36,4 @@ for (let index = 0; index < args.length; index += 3) {
 }
 const [original, ...annual] = sources;
 if (!original) throw new Error('Original workbook missing');
-process.stdout.write(JSON.stringify(auditWorkbookTaxonomy(original, annual), null, 2) + '\n');
+process.stdout.write(JSON.stringify(auditWorkbookTaxonomy(original, annual, aliases), null, 2) + '\n');

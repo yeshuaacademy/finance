@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { auditWorkbookTaxonomy } from '../../lib/import/workbookTaxonomyAudit';
+import { auditWorkbookTaxonomy, type WorkbookLabelAlias } from '../../lib/import/workbookTaxonomyAudit';
 
 const bank = (date: string, direction = 'Debit') => ({
   Date: date, Account: 'TEST-ACCOUNT', Counterparty: 'TEST-COUNTERPARTY', 'Debit/credit': direction,
@@ -11,8 +11,8 @@ const old = (date: string, direction = 'Debit') => ({
 const current = (date: string, category = 'Training', direction = 'Debit') => ({
   ...bank(date, direction), Klant: 'New project', Type: 'Programs', Category: category,
 });
-const inspect = (original: Record<string, unknown>[], annual: Record<string, unknown>[]) =>
-  auditWorkbookTaxonomy({ id: 'initial', rows: original }, [{ id: 'annual', rows: annual }]);
+const inspect = (original: Record<string, unknown>[], annual: Record<string, unknown>[], aliases: WorkbookLabelAlias[] = []) =>
+  auditWorkbookTaxonomy({ id: 'initial', rows: original }, [{ id: 'annual', rows: annual }], aliases);
 
 describe('workbook taxonomy audit', () => {
   it('joins the same bank row without using its labels, returns counts only and preserves original literals', () => {
@@ -53,5 +53,48 @@ describe('workbook taxonomy audit', () => {
     expect(result.combinedAnnualVariants).toEqual([
       { scope: ['debit', 'new project', 'programs'], labels: [{ label: ' training  ', count: 1 }, { label: 'Training', count: 1 }] },
     ]);
+  });
+
+  it('repairs a corroborated two-column label in the reporting copy only', () => {
+    const misplaced = { ...old('2025-01-02'), Categorie: 'Original project\tOriginal purpose', bestemming: '' };
+    const plan: WorkbookLabelAlias = {
+      source: 'initial', direction: 'debit', from: [misplaced.Categorie, ''],
+      to: ['Original project', 'Original purpose'], reason: 'MISPLACED_LABEL',
+    };
+    const result = inspect([old('2025-01-01'), misplaced], [current('2025-01-01'), current('2025-01-02')], [plan]);
+    expect(result.original.completeLabels).toBe(1);
+    expect(result.cleanup.cleanedOriginalCompleteLabels).toBe(2);
+    expect(result.cleanup.sources[0]).toMatchObject({
+      transactionIdentitiesAndExactTotalsUnchanged: true, changedRows: 1,
+    });
+    expect(result.matrix[0]?.linkedCount).toBe(2);
+    expect(misplaced.bestemming).toBe('');
+    expect(() => inspect([misplaced], [], [plan])).toThrow('no corroborating row');
+  });
+
+  it('uses explicit clear synonyms only in the same source, scope, and direction', () => {
+    const alias: WorkbookLabelAlias = {
+      source: 'annual', direction: 'debit', from: ['New project', 'Programs', 'Classes'],
+      to: ['New project', 'Programs', 'Training'], reason: 'CLEAR_SYNONYM',
+    };
+    const annual = [current('2025-01-01'), current('2025-01-02', 'Classes'), current('2025-01-03', 'Classes', 'Credit')];
+    expect(inspect([], annual, [alias]).cleanup.sources[1]?.changedRows).toBe(1);
+    expect(() => inspect([], annual, [{ ...alias, direction: 'credit' }])).toThrow('no corroborating row');
+    expect(() => inspect([], annual, [{ ...alias, to: ['Other project', 'Programs', 'Training'] }])).toThrow('same project');
+    expect(() => inspect([], annual, [{ ...alias, source: 'unknown' }])).toThrow('unique source');
+  });
+
+  it('normalizes supported casing without silently renaming the same leaf in another direction', () => {
+    const annual = [current('2025-01-01'), current('2025-01-02', 'training'), current('2025-01-03', 'training', 'Credit')];
+    const plan: WorkbookLabelAlias = {
+      source: 'annual', direction: 'debit', from: ['New project', 'Programs', 'training'],
+      to: ['New project', 'Programs', 'Training'], reason: 'FORMAT',
+    };
+    const result = inspect([], annual, [plan]);
+    expect(result.combinedAnnualVariants).toHaveLength(1);
+    expect(result.cleanup.remainingAnnualFormatVariants).toBe(0);
+    expect(result.cleanup.sources[1]?.changedRows).toBe(1);
+    expect(() => inspect([], annual, [{ ...plan, to: ['New project', 'Programs', 'new label'] }])).toThrow('normalized labels');
+    expect(() => inspect([], annual, [plan, { ...plan, from: plan.to, to: plan.from }])).toThrow('Chained');
   });
 });

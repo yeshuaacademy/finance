@@ -56,3 +56,31 @@ Een match vereist een unieke combinatie van bankdatum, rekening, richting,
 centen, tegenrekening, omschrijving, bankcode en mededeling. Bij meerdere
 kandidaten wordt geen keuze gemaakt. De controle leest geen levende
 database, importeert niets en schrijft geen werkboek.
+
+## Opgeschoonde rapportageproef
+
+Een gecontroleerd aliasplan kan met `--aliases /pad/naar/prive-plan.json`
+direct na de `--` worden meegerekend. Elke alias vermeldt bronbestandsnaam,
+bankrichting, het volledige oorspronkelijke en gewenste labelpad, en reden.
+Een duidelijk synoniem moet in dezelfde bron en scope een bestaand doel
+hebben. De proef verbiedt ketens, niet-gebruikte regels, richtingwissels en
+herindeling tussen projecten of types. Het bijzondere geval van een
+samengevoegde cel vereist letterlijk dezelfde woorden én een reeds gebruikt
+labelpaar in dezelfde richting.
+
+- Het oorspronkelijke importblad heeft twee zekere verbeteringen: één
+  samengevoegde cel gesplitst naar een bestaand labelpaar en één
+  webhostingspelfout verbeterd. In beide gevallen wordt alleen de
+  rapportageweergave geraakt; de Excel-bron blijft ongewijzigd.
+- Daarna is in de jaarwerkboeken één hoofdlettervariant opgeschoond voor
+  FTK-inkomsten: 264 regels krijgen dezelfde schrijfwijze als de twee
+  regels die deze al hebben. Dezelfde tekst bij uitgaven valt niet onder
+  de alias.
+- Alle 224 oorspronkelijke regels hebben dan een labelpaar; de zes
+  inhoudelijke uitsplitsingen blijven in de controle zichtbaar. Er zijn
+  geen onbevestigde synoniemen verwerkt. Ook de verkorte bestemming
+  `Ond` is ongemoeid gelaten. De niet-geïmporteerde tab van 2023 is
+  alleen geraadpleegd en telt niet mee in het resultaat.
+- De controle verifieert per werkboek alle transactie-identiteiten, aantallen
+  en exacte inkomende en uitgaande bedragen vóór en na toepassing. De ING
+  CSV/PDF levert geen categorieën; het aliasplan wijzigt die bronnen niet.
