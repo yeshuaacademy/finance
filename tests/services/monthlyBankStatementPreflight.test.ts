@@ -34,6 +34,22 @@ describe('monthly bank statement preflight', () => {
     });
   });
 
+  it('accepts newest-first bank order, including reversed same-day entries, without changing source bytes', async () => {
+    const sameDayFirst = row1.replace('2026-11-03', '2026-11-24');
+    const newestFirst = file(row2, sameDayFirst);
+    await expect(preflightMonthlyBankStatement({ ...base, csv: newestFirst })).resolves.toMatchObject({
+      sha256: createHash('sha256').update(newestFirst).digest('hex'),
+    });
+  });
+
+  it('rejects out-of-order dates rather than repairing them by sorting', async () => {
+    const row3 = `2026-11-30;Example 3;${account};Credit;1,00;104,00`;
+    await expect(preflightMonthlyBankStatement({
+      ...base, csv: file(row1, row3, row2),
+      controls: { ...controls, transactionCount: 3, closingBalanceMinor: '10400' },
+    })).rejects.toMatchObject({ code: 'running-balance' });
+  });
+
   it('rejects unfinished months using the Amsterdam calendar', async () => {
     await expect(preflightMonthlyBankStatement({ ...base, now: new Date('2026-11-30T22:59:59Z') }))
       .rejects.toMatchObject({ code: 'open-month' });

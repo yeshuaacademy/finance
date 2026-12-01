@@ -92,18 +92,22 @@ export const preflightMonthlyBankStatement = async (input: {
     throw new BankStatementPreflightError('invalid-direction');
   }
 
-  const ordered = [...rows].sort((a, b) => a.date.getTime() - b.date.getTime() || a.rowNumber - b.rowNumber);
-  if (checkRunningBalanceContinuity(ordered).some((check) => !check.valid)) {
-    throw new BankStatementPreflightError('running-balance');
-  }
+  // ING may emit the entire statement newest-first, including the order
+  // within a day. Only consider the original file order or its full reverse.
+  // Never permute rows to manufacture a matching balance chain.
+  const orders = [[...rows], [...rows].reverse()].filter((ordered) =>
+    ordered.every((row, i) => i === 0 || ordered[i - 1]!.date <= row.date));
+  const continuous = orders.filter((ordered) =>
+    checkRunningBalanceContinuity(ordered).every((check) => check.valid));
+  if (!continuous.length) throw new BankStatementPreflightError('running-balance');
+
   const bankOpening = BigInt(controls.openingBalanceMinor);
   const bankClosing = BigInt(controls.closingBalanceMinor);
-  const totals = computeHistoricalTotals(ordered);
-  if (rows.length
-    ? totals.openingBalanceMinor !== bankOpening || totals.closingBalanceMinor !== bankClosing
-    : bankOpening !== bankClosing) {
-    throw new BankStatementPreflightError('balance-mismatch');
-  }
+  if (!continuous.some((ordered) => {
+    if (!ordered.length) return bankOpening === bankClosing;
+    const totals = computeHistoricalTotals(ordered);
+    return totals.openingBalanceMinor === bankOpening && totals.closingBalanceMinor === bankClosing;
+  })) throw new BankStatementPreflightError('balance-mismatch');
 
   return {
     result: 'validated-source' as const,
