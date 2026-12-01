@@ -28,12 +28,27 @@ export const getSuggestionEvaluation = async (req: Request, res: Response) => {
   }
 
   const algorithmVersion = readSingleQuery(req.query.algorithmVersion);
+  const holdoutDay = readSingleQuery(req.query.holdoutStart);
+  let holdoutStart: Date | undefined;
+  if (req.query.holdoutStart !== undefined) {
+    holdoutStart = holdoutDay && /^\d{4}-\d{2}-\d{2}$/.test(holdoutDay)
+      ? new Date(`${holdoutDay}T00:00:00.000Z`)
+      : undefined;
+    if (requestedMode !== 'chronological' || !holdoutStart
+      || !Number.isFinite(holdoutStart.getTime()) || holdoutStart.toISOString().slice(0, 10) !== holdoutDay) {
+      return res.status(400).json({
+        error: 'Gebruik een geldige holdoutStart-datum (JJJJ-MM-DD) met chronological.',
+        readOnly: true,
+      });
+    }
+  }
 
   try {
     const evaluation = await evaluateHistorySuggestionsForUser(prisma, {
       userId,
       mode: requestedMode as HistoryEvaluationMode,
       algorithmVersion,
+      ...(holdoutStart ? { holdoutStart } : {}),
     });
     return res.json({ ...evaluation, readOnly: true });
   } catch (error) {

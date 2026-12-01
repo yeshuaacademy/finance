@@ -95,6 +95,34 @@ describe('suggestion routes', () => {
     }
   });
 
+  it('accepts a calendar holdout start for a chronological read-only evaluation', async () => {
+    mocks.evaluateHistorySuggestionsForUser.mockResolvedValue({});
+    const req = makeRequest({ query: { holdoutStart: '2025-01-01' } });
+    const res = makeResponse();
+
+    await getSuggestionEvaluation(req as any, res as any);
+
+    expect(res.statusCode).toBe(200);
+    expect(mocks.evaluateHistorySuggestionsForUser).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ holdoutStart: new Date('2025-01-01'), mode: 'chronological' }),
+    );
+  });
+
+  it.each<Record<string, string>>([
+    { holdoutStart: '2025-02-29' },
+    { holdoutStart: 'not-a-date' },
+    { holdoutStart: '2025-01-01', mode: 'leave-one-out' },
+  ])('rejects invalid holdout inputs without querying history: %j', async (query) => {
+    const req = makeRequest({ query });
+    const res = makeResponse();
+
+    await getSuggestionEvaluation(req as any, res as any);
+
+    expect(res.statusCode).toBe(400);
+    expect(mocks.evaluateHistorySuggestionsForUser).not.toHaveBeenCalled();
+  });
+
   it('rejects unauthenticated production evaluation requests before querying history', async () => {
     const originalNodeEnv = process.env.NODE_ENV;
     process.env.NODE_ENV = 'production';

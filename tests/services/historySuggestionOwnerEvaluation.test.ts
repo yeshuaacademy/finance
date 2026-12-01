@@ -66,6 +66,20 @@ describe('history suggestion owner evaluation', () => {
       const leaveOneOut = evaluateHistorySuggestions(approvedBookings, {
         mode: 'leave-one-out',
       });
+      // Finalized workbooks do not preserve point-in-time approval timestamps.
+      // Keep 2025 completely out of training and report the bank-date proxy.
+      const fixedHoldout = evaluateHistorySuggestions(approvedBookings, {
+        holdoutStart: new Date('2025-01-01'),
+      });
+      const trainingCount = approvedBookings.filter(({ date }) => date < new Date('2025-01-01')).length;
+      expect(fixedHoldout.holdout).toMatchObject({
+        start: '2025-01-01',
+        eligibleHistoryCount: trainingCount,
+        transactionDateProxyCount: trainingCount,
+      });
+      expect(fixedHoldout.sampleCount).toBe(681 - trainingCount);
+      expect(fixedHoldout.coveredCount).toBeGreaterThan(0);
+
 
       expect(chronological.sampleCount).toBe(681);
       expect(leaveOneOut.sampleCount).toBe(681);
@@ -88,6 +102,7 @@ describe('history suggestion owner evaluation', () => {
       console.info('history suggestion owner evaluation', JSON.stringify({
         chronological,
         leaveOneOut,
+        fixedHoldout,
       }));
     },
     180_000,
