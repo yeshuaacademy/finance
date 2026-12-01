@@ -36,6 +36,19 @@ export const getReviewReliability = (item: EvidenceRichReviewItem): ReviewReliab
   return { band: 'gray', score: null, label: 'Onvoldoende bewijs', className: 'border-stone-300 bg-stone-100 text-stone-700' };
 };
 
+const reviewFocusOrder: ReviewReliability['band'][] = ['red', 'gray', 'amber', 'green'];
+
+export const getNextFocusedReview = (
+  items: EvidenceRichReviewItem[],
+  excluded: ReadonlySet<string>,
+): EvidenceRichReviewItem | null => {
+  for (const band of reviewFocusOrder) {
+    const next = items.find((item) => !excluded.has(item.transactionId) && getReviewReliability(item).band === band);
+    if (next) return next;
+  }
+  return null;
+};
+
 export const canConfirmReviewRow = (input: {
   admin: boolean;
   busy: boolean;

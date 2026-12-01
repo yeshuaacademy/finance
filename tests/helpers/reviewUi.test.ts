@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   canConfirmReviewRow,
+  getNextFocusedReview,
   getReviewConfirmLabel,
   getReviewReliability,
   getReviewSelectionValidity,
@@ -70,6 +71,20 @@ describe('review UI helpers', () => {
     expect(getReviewReliability(makeItem({ deterministicStatus: 'finalized' })).label).toBe('Zeer betrouwbaar');
     expect(getReviewReliability(makeItem({ alternatives: [{ confidence: 'OVERALL' } as EvidenceRichReviewItem['alternatives'][number]] })).label).toBe('Controleer zorgvuldig');
     expect(getReviewReliability(makeItem({ alternatives: [{ confidence: 'FUZZY' } as EvidenceRichReviewItem['alternatives'][number]] })).label).toBe('Onzeker');
+  });
+
+  it('prioritizes uncertain rows, preserving order within each band', () => {
+    const green = makeItem({ transactionId: 'green', deterministicStatus: 'finalized' });
+    const gray = makeItem({ transactionId: 'gray' });
+    const red = makeItem({ transactionId: 'red', deterministicStatus: 'conflict' });
+    const otherRed = makeItem({ transactionId: 'other-red', deterministicStatus: 'conflict' });
+    const items = [green, gray, red, otherRed];
+
+    expect(getNextFocusedReview(items, new Set())).toBe(red);
+    expect(getNextFocusedReview(items, new Set(['red']))).toBe(otherRed);
+    expect(getNextFocusedReview(items, new Set(['red', 'other-red']))).toBe(gray);
+    expect(getNextFocusedReview(items, new Set(['green', 'gray', 'red', 'other-red']))).toBeNull();
+    expect(getNextFocusedReview([], new Set())).toBeNull();
   });
 
   it('blocks viewers, busy rows, and incomplete classifications', () => {

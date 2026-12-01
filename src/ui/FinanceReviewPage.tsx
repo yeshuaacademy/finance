@@ -1,12 +1,14 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { Dialog } from '@headlessui/react';
 import toast from 'react-hot-toast';
 import { useLedger } from '@/context/ledger-context';
 import { FinanceAppFrame } from '@/ui/FinanceAppFrame';
 import {
   canConfirmReviewRow,
+  getNextFocusedReview,
   getReviewConfirmLabel,
   getReviewReliability,
   getReviewSelectionValidity,
@@ -54,6 +56,7 @@ function ReviewRow({
   projects,
   transactionTypes,
   onConfirmed,
+  onSkip,
   onCreateProject,
   onCreateTransactionType,
   onCreateCategory,
@@ -63,6 +66,7 @@ function ReviewRow({
   projects: ReviewProjectOption[];
   transactionTypes: ReviewTransactionTypeOption[];
   onConfirmed: () => Promise<void>;
+  onSkip?: () => void;
   onCreateProject: (name: string) => Promise<ReviewProjectOption>;
   onCreateTransactionType: (literalName: string, direction: 'credit' | 'debit' | null) => Promise<ReviewTransactionTypeOption>;
   onCreateCategory: (name: string) => Promise<ReviewCategoryOption>;
@@ -106,7 +110,8 @@ function ReviewRow({
     : transactionTypeId;
   const categoryValue = categoryIssue?.code === 'unavailable-category' ? INVALID_SELECT_VALUE : categoryId;
   const hasSelectionWarnings = selectionValidity.issues.length > 0;
-  const warningId = `review-selection-warning-${item.transactionId}`;
+  const instanceId = useId();
+  const warningId = `review-selection-warning-${instanceId}`;
   const projectWarningId = `${warningId}-project`;
   const transactionTypeWarningId = `${warningId}-transaction-type`;
   const categoryWarningId = `${warningId}-category`;
@@ -301,6 +306,11 @@ function ReviewRow({
           <input value={reason} onChange={(event) => setReason(event.target.value)} disabled={!admin || busy} placeholder="Optioneel; wordt onderdeel van de audit" className="mt-1 w-full rounded-xl border border-[#d7cdbf] bg-white px-3 py-2 font-normal" />
         </label>
       </details>
+      {onSkip ? (
+        <button type="button" onClick={onSkip} disabled={interactionBusy} className="mt-4 rounded-xl border border-[#d7cdbf] px-3 py-2 text-sm font-semibold disabled:opacity-50">
+          Overslaan zonder opslaan
+        </button>
+      ) : null}
     </article>
   );
 }
@@ -316,6 +326,9 @@ export default function FinanceReviewPage() {
   const [categoryFilter, setCategoryFilter] = useState('');
   const [stateFilter, setStateFilter] = useState<'all' | 'incomplete'>('all');
   const [loading, setLoading] = useState(true);
+  const [focusOpen, setFocusOpen] = useState(false);
+  const [focusExcluded, setFocusExcluded] = useState<ReadonlySet<string>>(() => new Set());
+  const focusHeading = useRef<HTMLHeadingElement>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -382,6 +395,23 @@ export default function FinanceReviewPage() {
   useEffect(() => { void load(); }, [load]);
 
   const visibleTransactions = data?.transactions ?? [];
+  const focusItem = focusOpen ? getNextFocusedReview(visibleTransactions, focusExcluded) : null;
+  const focusItemId = focusItem?.transactionId;
+
+  useEffect(() => {
+    if (focusOpen) focusHeading.current?.focus();
+  }, [focusOpen, focusItemId]);
+
+  const canOpenFocus = visibleTransactions.length > 0 && !loading;
+  const openFocus = () => {
+    if (!canOpenFocus) return;
+    setFocusExcluded(new Set());
+    setFocusOpen(true);
+  };
+
+  const excludeFromFocus = (id: string) => {
+    setFocusExcluded((current) => new Set([...current, id]));
+  };
 
   const pagination = data?.pagination;
   return (
@@ -389,7 +419,14 @@ export default function FinanceReviewPage() {
       <header className="mb-4 rounded-3xl border border-[#ded5c8] bg-[#fbf8f2] p-5">
         <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
           <div><p className="text-sm font-medium text-[#7d6d5a]">Te beoordelen</p><h1 className="text-3xl font-semibold">Transacties controleren</h1><p className="mt-1 text-sm text-[#6f6253]">Controleer de voorgestelde classificatie en bevestig iedere transactie afzonderlijk.</p></div>
-          <div className="rounded-2xl bg-[#f5e9c8] px-5 py-3 text-center"><strong className="text-2xl">{pagination?.totalItems ?? 0}</strong><div className="text-xs">open</div></div>
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="rounded-2xl bg-[#f5e9c8] px-5 py-3 text-center"><strong className="text-2xl">{pagination?.totalItems ?? 0}</strong><div className="text-xs">open</div></div>
+            {isClientAdmin() ? (
+              <button type="button" onClick={openFocus} aria-disabled={!canOpenFocus} className="rounded-xl bg-[#1f5f4a] px-4 py-3 text-sm font-semibold text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1f5f4a] aria-disabled:cursor-not-allowed aria-disabled:opacity-50">
+                Eén voor één beoordelen
+              </button>
+            ) : null}
+          </div>
         </div>
       </header>
 
@@ -410,6 +447,46 @@ export default function FinanceReviewPage() {
           {!visibleTransactions.length ? <div className="p-8 text-center text-sm text-[#6f6253]">Geen transacties op deze pagina voldoen aan de filters.</div> : null}
         </section>
       ) : null}
+
+      <Dialog open={focusOpen} onClose={setFocusOpen} initialFocus={focusHeading} className="relative z-50">
+        <div className="fixed inset-0 bg-black/45" aria-hidden="true" />
+        <div className="fixed inset-0 overflow-y-auto p-3 sm:p-6">
+          <div className="flex min-h-full items-start justify-center sm:items-center">
+            <Dialog.Panel className="w-full max-w-5xl rounded-3xl bg-[#fbf8f2] p-4 shadow-xl sm:p-6">
+              <div className="mb-3 flex items-start justify-between gap-3">
+                <div>
+                  <Dialog.Title ref={focusHeading} tabIndex={-1} className="text-xl font-semibold">Transactie beoordelen</Dialog.Title>
+                  <Dialog.Description className="mt-1 text-sm text-[#6f6253]">
+                    Eerst de onzekerste transacties op deze pagina. Alleen bevestigde boekingen worden opgeslagen.
+                  </Dialog.Description>
+                </div>
+                <button type="button" onClick={() => setFocusOpen(false)} className="shrink-0 rounded-xl border border-[#d7cdbf] px-3 py-2 text-sm font-semibold">Sluiten</button>
+              </div>
+              {focusItem && data ? (
+                <ReviewRow
+                  key={focusItem.transactionId}
+                  item={focusItem}
+                  categories={data.categories}
+                  projects={data.projects}
+                  transactionTypes={data.transactionTypes}
+                  onConfirmed={async () => {
+                    await refreshAfterConfirm();
+                    excludeFromFocus(focusItem.transactionId);
+                  }}
+                  onSkip={() => excludeFromFocus(focusItem.transactionId)}
+                  onCreateProject={createProjectOption}
+                  onCreateTransactionType={createTransactionTypeOption}
+                  onCreateCategory={createCategoryOption}
+                />
+              ) : (
+                <p role="status" className="rounded-xl bg-[#f5f1ea] p-4 text-sm">
+                  {loading ? 'Beoordelingsrij wordt bijgewerkt…' : 'Geen andere transacties op deze pagina. Ga terug naar het overzicht voor overgeslagen transacties of de volgende pagina.'}
+                </p>
+              )}
+            </Dialog.Panel>
+          </div>
+        </div>
+      </Dialog>
 
       {pagination ? <nav aria-label="Paginering" className="mt-4 flex flex-col gap-3 rounded-2xl border border-[#ded5c8] bg-[#fbf8f2] p-4 sm:flex-row sm:items-center sm:justify-between"><span className="text-sm">Pagina {pagination.page} van {pagination.totalPages} · {pagination.totalItems} transacties</span><div className="flex gap-2"><button type="button" disabled={!pagination.hasPreviousPage || loading} onClick={() => setPage((value) => Math.max(1, value - 1))} className="rounded-xl border border-[#d7cdbf] px-4 py-2 text-sm font-semibold disabled:opacity-40">Vorige</button><button type="button" disabled={!pagination.hasNextPage || loading} onClick={() => setPage((value) => value + 1)} className="rounded-xl bg-[#1f5f4a] px-4 py-2 text-sm font-semibold text-white disabled:opacity-40">Volgende</button></div></nav> : null}
     </FinanceAppFrame>
