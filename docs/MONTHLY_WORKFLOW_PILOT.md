@@ -37,3 +37,29 @@ Neither preview applies a merge or rewrites history.
 
 Combined local finance and categorization validation: server build succeeded;
 2,137 tests passed, five skipped, with a disposable localhost database.
+
+## November 2026 close and recurring operation
+
+On December 1, a production read-only check confirmed September and October
+have complete statement coverage and all 30 and 38 transactions booked,
+respectively. November had no posted transactions or statement coverage.
+Production is still on the existing main build, not this pilot. The local
+finance archive has an intake folder for November; no November export was
+available at this check.
+
+The existing first-of-month 10:00 Europe/Lisbon task now initiates the
+preceding month workflow, rather than only reminding the owner. It must resume
+using the existing app's persisted month state. Do not book or release a
+partial month. For November, require the original November 1–30 ING export
+and independent bank controls; verify the opening against the accepted
+October close before importing. If source delivery or the guarded report
+path is unavailable, report the exact blocker rather than treating a scheduled
+wake as successful automation.
+
+For intake automation, check whether the organization is eligible for
+[ING InsideBusiness Connect statement delivery](https://www.ingwb.com/en/payments-and-collections/account-reporting-format-specifications)
+with read-only CAMT.053 access. Validate day-statement coverage and balances
+for the whole month if the feed is daily. Do not assume InsideBusiness support
+for a Mijn ING Zakelijk account or confuse a PSD2 transaction-only feed with
+a finalized account statement. Use an owner-authorized manual export to the
+trusted archive until an approved provider passes the preflight.
