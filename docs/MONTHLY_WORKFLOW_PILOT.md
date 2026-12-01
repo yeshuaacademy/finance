@@ -15,3 +15,25 @@ No bank connection, new scheduled import, automatic ledger posting, or mail
 delivery is enabled by these changes. Before any rollout, rehearse the whole
 month using a finalized synthetic ING source and owned test recipients, then
 confirm the exact production deployment, consent and send policy.
+
+## Categorization before the bank feed (December 1)
+
+The review UI labels evidence and conflicts instead of displaying invented
+percentages. The current matcher is deterministic. A frozen 2024-to-2025
+holdout found 180 of 413 exact project/type/category combinations top-ranked;
+192 of 413 correct combinations were absent from frozen training history.
+Do not promote similarity scores or defaults to automatic booking; keep
+approved deterministic rules, refresh evidence from reviewed corrections and
+require a separately measured high-precision gate for any broader automation.
+
+Two authenticated, read-only operator previews are available at
+`POST /api/operator/category-duplicates/preview` and
+`GET /api/operator/retrospective-category-review`. The first identifies
+case/whitespace variants and explicitly supplied synonym candidates within
+project, type and bank direction. The second proposes exact older matches
+to a later confirmed correction; ambiguous matches are held, locked periods
+are identified, and the proposed change leaves bank amounts unchanged.
+Neither preview applies a merge or rewrites history.
+
+Combined local finance and categorization validation: server build succeeded;
+2,137 tests passed, five skipped, with a disposable localhost database.
