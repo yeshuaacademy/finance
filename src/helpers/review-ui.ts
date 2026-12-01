@@ -8,32 +8,120 @@ import type {
 
 export type ReviewConfidenceFilter = 'all' | 'green' | 'amber' | 'red' | 'gray';
 
+type ReviewReliabilityBand = Exclude<ReviewConfidenceFilter, 'all'>;
+
+const classNames: Record<ReviewReliabilityBand, string> = {
+  green: 'border-emerald-300 bg-emerald-50 text-emerald-800',
+  amber: 'border-amber-300 bg-amber-50 text-amber-900',
+  red: 'border-rose-300 bg-rose-50 text-rose-800',
+  gray: 'border-stone-300 bg-stone-100 text-stone-700',
+};
+
+// Keep local focus order aligned with the API's existing confidence filters.
+const getReviewBand = (item: EvidenceRichReviewItem): ReviewReliabilityBand => {
+  const confidence = item.alternatives[0]?.confidence;
+  if (item.deterministicStatus === 'conflict') return 'red';
+  if (item.deterministicStatus === 'finalized' || confidence === 'EXACT_FALLBACK') return 'green';
+  if (confidence === 'OVERALL') return 'amber';
+  if (confidence === 'FUZZY') return 'red';
+  return 'gray';
+};
+
+function getMatcherLabel(matcher: string | null): string | null {
+  switch (matcher) {
+    case 'RULE_CANDIDATE': return 'Regelkandidaat';
+    case 'NORMALIZED_HISTORY': return 'Historische omschrijving';
+    case 'FUZZY_HISTORY': return 'Vergelijkbare omschrijving';
+    case 'BEST_HISTORY': return 'Historische suggestie';
+    case 'DIRECTION_DEFAULT': return 'Alleen transactierichting';
+    default: return null;
+  }
+}
+
+const alternativeSuggestionSources: ReadonlySet<ReviewPrefillMetadata['source']> = new Set([
+  'OWNER_HISTORY_V2',
+  'LEGACY_HISTORY_FALLBACK',
+]);
+
+function selectedEvidence(item: EvidenceRichReviewItem): EvidenceRichReviewItem['alternatives'][number] | null {
+  const selected = item.alternatives[0];
+  const { prefill, proposed } = item;
+  if (!proposed || !alternativeSuggestionSources.has(prefill.source) || !selected?.eligible) return null;
+  if (selected.projectId !== proposed.projectId || selected.transactionTypeId !== proposed.transactionTypeId
+    || selected.categoryId !== proposed.categoryId || selected.matcher !== prefill.matcher
+    || selected.confidence !== prefill.confidence) return null;
+  return selected;
+}
+
+function plural(count: number, singular: string, pluralForm: string): string {
+  return `${count} ${count === 1 ? singular : pluralForm}`;
+}
+
 export type ReviewReliability = {
-  band: Exclude<ReviewConfidenceFilter, 'all'>;
-  score: number | null;
+  band: ReviewReliabilityBand;
   label: string;
+  detail: string;
   className: string;
+  selectedEvidenceLabel: string | null;
+  selectedReason: string | null;
 };
 
 export const getReviewReliability = (item: EvidenceRichReviewItem): ReviewReliability => {
-  const first = item.alternatives[0];
-  const actualScore = item.prefill.scoreBasisPoints !== null
-    ? Math.round(item.prefill.scoreBasisPoints / 100)
-    : null;
+  const { prefill } = item;
+  const band = getReviewBand(item);
+  const selected = selectedEvidence(item);
+  const historyCount = new Set(selected?.historicalRecordIds ?? []).size;
+  const ruleCount = new Set(selected?.matchedRuleIds ?? []).size;
+  const selectedEvidenceLabel = [
+    historyCount ? plural(historyCount, 'historische verwijzing', 'historische verwijzingen') : null,
+    ruleCount ? plural(ruleCount, 'regelverwijzing', 'regelverwijzingen') : null,
+  ].filter(Boolean).join(' · ') || null;
+  const base = { band, className: classNames[band], selectedEvidenceLabel, selectedReason: selected?.reason?.trim() || null };
+  const usingLegacy = prefill.weakFallback || prefill.source === 'LEGACY_HISTORY_FALLBACK';
 
   if (item.deterministicStatus === 'conflict') {
-    return { band: 'red', score: actualScore ?? 60, label: 'Onzeker', className: 'border-rose-300 bg-rose-50 text-rose-800' };
+    return { ...base, label: 'Tegenstrijdige voorstellen', detail: 'Vergelijk de verschillende indelingen voordat je bevestigt.' };
   }
-  if (item.deterministicStatus === 'finalized' || first?.confidence === 'EXACT_FALLBACK') {
-    return { band: 'green', score: actualScore ?? 97, label: 'Zeer betrouwbaar', className: 'border-emerald-300 bg-emerald-50 text-emerald-800' };
+  if (prefill.source === 'AUTHORITATIVE_TRANSACTION') {
+    return { ...base, label: 'Bestaande classificatie', detail: 'De waarden komen rechtstreeks uit deze transactie.' };
   }
-  if (first?.confidence === 'OVERALL') {
-    return { band: 'amber', score: actualScore ?? 85, label: 'Controleer zorgvuldig', className: 'border-amber-300 bg-amber-50 text-amber-900' };
+  if (prefill.source === 'EXISTING_BOOKING') {
+    return { ...base, label: 'Bestaande boeking', detail: 'De waarden komen uit een eerdere boeking voor deze transactie.' };
   }
-  if (first?.confidence === 'FUZZY') {
-    return { band: 'red', score: actualScore ?? 60, label: 'Onzeker', className: 'border-rose-300 bg-rose-50 text-rose-800' };
+  if (usingLegacy || prefill.source === 'OWNER_HISTORY_V2') {
+    const label = getMatcherLabel(prefill.matcher) ?? 'Historisch voorstel';
+    const source = usingLegacy
+      ? 'Terugval op een ouder voorstel.'
+      : prefill.matcher === 'RULE_CANDIDATE'
+        ? 'Voorstel op basis van een gevonden regel.'
+        : prefill.matcher === 'DIRECTION_DEFAULT'
+          ? 'De richting is de enige aanwijzing.'
+          : 'Voorstel uit eerder ingedeelde transacties.';
+    return { ...base, label, detail: prefill.complete ? source : `${source} De indeling is onvolledig.` };
   }
-  return { band: 'gray', score: null, label: 'Onvoldoende bewijs', className: 'border-stone-300 bg-stone-100 text-stone-700' };
+  return {
+    ...base,
+    label: 'Geen voorstel ingevuld',
+    className: classNames.gray,
+    detail: 'Kies zelf klant, type en categorie.',
+  };
+};
+
+export const getReviewComparison = (item: EvidenceRichReviewItem) => {
+  const seen = new Set<string>();
+  return item.alternatives.flatMap((alternative) => {
+    if (!alternative.eligible || !alternative.complete) return [];
+    const key = JSON.stringify([alternative.projectId, alternative.transactionTypeId, alternative.categoryId]);
+    if (seen.has(key)) return [];
+    seen.add(key);
+    return [{
+      key,
+      project: alternative.projectLabel || alternative.projectCode || 'Naam niet beschikbaar',
+      type: alternative.transactionTypeLabel || 'Naam niet beschikbaar',
+      category: alternative.categoryLabel || 'Naam niet beschikbaar',
+      matcher: getMatcherLabel(alternative.matcher) ?? 'Matchmethode niet beschikbaar',
+    }];
+  });
 };
 
 const reviewFocusOrder: ReviewReliability['band'][] = ['red', 'gray', 'amber', 'green'];
@@ -43,7 +131,7 @@ export const getNextFocusedReview = (
   excluded: ReadonlySet<string>,
 ): EvidenceRichReviewItem | null => {
   for (const band of reviewFocusOrder) {
-    const next = items.find((item) => !excluded.has(item.transactionId) && getReviewReliability(item).band === band);
+    const next = items.find((item) => !excluded.has(item.transactionId) && getReviewBand(item) === band);
     if (next) return next;
   }
   return null;

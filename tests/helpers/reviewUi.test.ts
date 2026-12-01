@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   canConfirmReviewRow,
   getNextFocusedReview,
+  getReviewComparison,
   getReviewConfirmLabel,
   getReviewReliability,
   getReviewSelectionValidity,
@@ -56,21 +57,92 @@ const makeItem = (overrides: Partial<EvidenceRichReviewItem> = {}): EvidenceRich
   ...overrides,
 });
 
+type Alternative = EvidenceRichReviewItem['alternatives'][number];
+const reviewAlternative = (overrides: Partial<Alternative> = {}): Alternative => ({
+  suggestionId: 'suggestion-1',
+  rank: 1,
+  matcher: 'NORMALIZED_HISTORY',
+  confidence: 'EXACT_FALLBACK',
+  confidenceLabel: 'Exact',
+  reason: 'Eerdere transactie',
+  matchedRuleIds: [],
+  historicalRecordIds: [],
+  evidenceHashes: [],
+  evidenceHash: 'evidence',
+  producerKey: 'owner-history',
+  producerVersion: 'v2',
+  scoreBasisPoints: null,
+  eligible: true,
+  projectId: 'project-1',
+  projectCode: 'YA',
+  projectLabel: 'YA',
+  transactionTypeId: 'type-1',
+  transactionTypeLabel: 'Schenking',
+  categoryId: 'cat-1',
+  categoryLabel: 'Giften',
+  complete: true,
+  ...overrides,
+});
+
 describe('review UI helpers', () => {
-  it('shows conflicting suggestions as uncertain even when the first alternative is exact', () => {
+  it('shows conflicts without displaying an invented probability', () => {
     const reliability = getReviewReliability(makeItem({
       deterministicStatus: 'conflict',
       alternatives: [{ confidence: 'EXACT_FALLBACK' } as EvidenceRichReviewItem['alternatives'][number]],
     }));
-
-    expect(reliability).toMatchObject({ band: 'red', score: 60, label: 'Onzeker' });
+    expect(reliability).toMatchObject({ band: 'red', label: 'Tegenstrijdige voorstellen' });
+    expect(reliability).not.toHaveProperty('score');
   });
 
-  it('uses text labels for every reliability band', () => {
-    expect(getReviewReliability(makeItem()).label).toBe('Onvoldoende bewijs');
-    expect(getReviewReliability(makeItem({ deterministicStatus: 'finalized' })).label).toBe('Zeer betrouwbaar');
-    expect(getReviewReliability(makeItem({ alternatives: [{ confidence: 'OVERALL' } as EvidenceRichReviewItem['alternatives'][number]] })).label).toBe('Controleer zorgvuldig');
-    expect(getReviewReliability(makeItem({ alternatives: [{ confidence: 'FUZZY' } as EvidenceRichReviewItem['alternatives'][number]] })).label).toBe('Onzeker');
+  it('labels actual prefill provenance instead of an unrelated alternative', () => {
+    const item = makeItem({
+      deterministicStatus: 'finalized',
+      alternatives: [{ confidence: 'EXACT_FALLBACK' } as EvidenceRichReviewItem['alternatives'][number]],
+    });
+    expect(getReviewReliability(item).label).toBe('Geen voorstel ingevuld');
+    expect(getReviewReliability({
+      ...item, prefill: { ...item.prefill, source: 'AUTHORITATIVE_TRANSACTION' },
+    }).label).toBe('Bestaande classificatie');
+    expect(getReviewReliability({
+      ...item, prefill: { ...item.prefill, source: 'EXISTING_BOOKING' },
+    }).label).toBe('Bestaande boeking');
+  });
+
+  it('counts unique evidence only for the actual selected suggestion', () => {
+    const first = reviewAlternative({
+      matcher: 'FUZZY_HISTORY', confidence: 'FUZZY',
+      historicalRecordIds: ['history-1', 'history-1', 'history-2'], matchedRuleIds: ['rule-1'],
+    });
+    const unrelated = reviewAlternative({ historicalRecordIds: ['other-history'] });
+    const item = makeItem({
+      proposed: first,
+      prefill: {
+        ...makeItem().prefill, source: 'LEGACY_HISTORY_FALLBACK', weakFallback: true,
+        complete: true, confidence: 'FUZZY', matcher: 'FUZZY_HISTORY', scoreBasisPoints: 6400,
+      },
+      alternatives: [first, unrelated],
+    });
+    expect(getReviewReliability(item)).toMatchObject({
+      label: 'Vergelijkbare omschrijving',
+      detail: 'Terugval op een ouder voorstel.',
+      selectedEvidenceLabel: '2 historische verwijzingen · 1 regelverwijzing',
+      selectedReason: 'Eerdere transactie',
+    });
+    expect(getReviewReliability({ ...item, alternatives: [unrelated, first] })).toMatchObject({ selectedEvidenceLabel: null, selectedReason: null });
+    expect(getReviewReliability({ ...item, alternatives: [{ ...first, eligible: false }] }).selectedEvidenceLabel).toBeNull();
+    expect(getReviewReliability(item)).not.toHaveProperty('score');
+  });
+
+  it('shows distinct eligible classification options with real labels for comparisons', () => {
+    const first = reviewAlternative();
+    const duplicate = reviewAlternative({ suggestionId: 'other-same' });
+    const different = reviewAlternative({ categoryId: 'cat-2', categoryLabel: 'Overig' });
+    const invalid = reviewAlternative({ categoryId: 'invalid', eligible: false });
+    expect(getReviewComparison(makeItem({ alternatives: [first, duplicate, different, invalid] })))
+      .toMatchObject([
+        { project: 'YA', type: 'Schenking', category: 'Giften', matcher: 'Historische omschrijving' },
+        { project: 'YA', type: 'Schenking', category: 'Overig', matcher: 'Historische omschrijving' },
+      ]);
   });
 
   it('prioritizes uncertain rows, preserving order within each band', () => {
@@ -310,6 +382,6 @@ describe('review UI helpers', () => {
     expect(getReviewReliability(makeItem({
       deterministicStatus: 'conflict',
       alternatives: [{ confidence: 'EXACT_FALLBACK' } as EvidenceRichReviewItem['alternatives'][number]],
-    }))).toMatchObject({ band: 'red', score: 60, label: 'Onzeker' });
+    }))).toMatchObject({ band: 'red', label: 'Tegenstrijdige voorstellen' });
   });
 });

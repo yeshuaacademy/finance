@@ -9,6 +9,7 @@ import { FinanceAppFrame } from '@/ui/FinanceAppFrame';
 import {
   canConfirmReviewRow,
   getNextFocusedReview,
+  getReviewComparison,
   getReviewConfirmLabel,
   getReviewReliability,
   getReviewSelectionValidity,
@@ -86,6 +87,7 @@ function ReviewRow({
   const admin = isClientAdmin();
   const interactionBusy = busy || creatingReference;
   const reliability = getReviewReliability(item);
+  const comparison = item.deterministicStatus === 'conflict' ? getReviewComparison(item) : [];
   const changed = projectId !== initialProjectId || transactionTypeId !== initialTypeId || categoryId !== initialCategoryId;
   const compatibleTypes = transactionTypes.filter((type) => type.direction === null || type.direction === item.direction);
   const selectionValidity = getReviewSelectionValidity({
@@ -235,10 +237,14 @@ function ReviewRow({
           {categoryIssue ? renderSelectionWarning(categoryIssue, 'Voorgestelde Category-id', categoryWarningId) : null}
         </div>
         <div className="grid min-w-0 gap-1">
-          <span className="text-xs font-semibold uppercase tracking-wide text-[#8a7965]">Betrouwbaarheid</span>
+          <span className="text-xs font-semibold uppercase tracking-wide text-[#8a7965]">Bewijs voor voorstel</span>
           <div className={`rounded-xl border px-3 py-2 text-xs font-semibold ${reliability.className}`}>
-            <span aria-hidden="true">● </span>{reliability.score === null ? reliability.label : `${reliability.score}% · ${reliability.label}`}
+            {reliability.label}
           </div>
+          <p className="text-xs leading-relaxed text-[#6f6253]">{reliability.detail}</p>
+          {reliability.selectedEvidenceLabel ? (
+            <p className="text-xs font-medium text-[#574b3f]">Voorgeselecteerd: {reliability.selectedEvidenceLabel}</p>
+          ) : null}
         </div>
         <div className="grid min-w-0 gap-1">
           <span className="text-xs font-semibold uppercase tracking-wide text-[#8a7965]">Actie</span>
@@ -296,12 +302,32 @@ function ReviewRow({
           </ul>
         </div>
       ) : null}
+      {comparison.length > 1 ? (
+        <details className="mt-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm">
+          <summary className="cursor-pointer font-semibold">Vergelijk {comparison.length} verschillende indelingen</summary>
+          <ul className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            {comparison.map((option) => (
+              <li key={option.key} className="min-w-0 break-words rounded-xl border border-rose-100 bg-white px-3 py-2">
+                <p className="mb-1 text-xs font-semibold text-[#6f6253]">{option.matcher}</p>
+                <dl>
+                  <div><dt className="inline font-semibold">Klant: </dt><dd className="inline">{option.project}</dd></div>
+                  <div><dt className="inline font-semibold">Type: </dt><dd className="inline">{option.type}</dd></div>
+                  <div><dt className="inline font-semibold">Categorie: </dt><dd className="inline">{option.category}</dd></div>
+                </dl>
+              </li>
+            ))}
+          </ul>
+        </details>
+      ) : null}
       <details className="mt-3 rounded-xl bg-[#f5f1ea] px-4 py-3 text-sm">
         <summary className="cursor-pointer font-semibold">Bewijs en details</summary>
         <div className="mt-3 grid gap-3 md:grid-cols-2">
-          <div><strong>Status:</strong> {item.statusLabel}<br /><strong>Reden:</strong> {item.reason}<br /><strong>Bron:</strong> {item.source}</div>
-          <div><strong>Regels:</strong> {item.evidence.matchedRuleIds.join(', ') || 'geen'}<br /><strong>Historische records:</strong> {item.evidence.historicalRecordIds.length}<br /><strong>Alternatieven:</strong> {item.alternatives.length}</div>
+          <div><strong>Status:</strong> {item.statusLabel}<br /><strong>Reden:</strong> {item.reason}<br /><strong>Transactiebron:</strong> {item.source}</div>
+          <div><strong>Regelverwijzingen in alle bewijsstukken:</strong> {item.evidence.matchedRuleIds.length}<br /><strong>Historische verwijzingen in alle bewijsstukken:</strong> {item.evidence.historicalRecordIds.length}<br /><strong>Alternatieven:</strong> {item.alternatives.length}</div>
         </div>
+        {reliability.selectedReason ? (
+          <p className="mt-3 break-words"><strong>Reden voor de voorgeselecteerde optie:</strong> {reliability.selectedReason}</p>
+        ) : null}
         <label className="mt-3 block font-semibold">Correctienotitie
           <input value={reason} onChange={(event) => setReason(event.target.value)} disabled={!admin || busy} placeholder="Optioneel; wordt onderdeel van de audit" className="mt-1 w-full rounded-xl border border-[#d7cdbf] bg-white px-3 py-2 font-normal" />
         </label>
@@ -431,7 +457,7 @@ export default function FinanceReviewPage() {
       </header>
 
       <section className="mb-4 grid gap-3 rounded-2xl border border-[#ded5c8] bg-[#fbf8f2] p-4 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
-        <select aria-label="Betrouwbaarheid filter" value={confidence} onChange={(event) => { setConfidence(event.target.value as ReviewConfidenceFilter); setPage(1); }} className="rounded-xl border border-[#d7cdbf] bg-white px-3 py-2 text-sm"><option value="all">Alle betrouwbaarheid</option><option value="green">Zeer betrouwbaar</option><option value="amber">Controleer zorgvuldig</option><option value="red">Onzeker</option><option value="gray">Onvoldoende bewijs</option></select>
+        <select aria-label="Bewijsfilter" value={confidence} onChange={(event) => { setConfidence(event.target.value as ReviewConfidenceFilter); setPage(1); }} className="rounded-xl border border-[#d7cdbf] bg-white px-3 py-2 text-sm"><option value="all">Alle soorten bewijs</option><option value="green">Vastgelegd of exacte kandidaat</option><option value="amber">Historische kandidaat</option><option value="red">Conflict of onzekere kandidaat</option><option value="gray">Zonder sterke match</option></select>
         <select aria-label="Richting filter" value={direction} onChange={(event) => { setDirection(event.target.value as typeof direction); setPage(1); }} className="rounded-xl border border-[#d7cdbf] bg-white px-3 py-2 text-sm"><option value="all">Alle richtingen</option><option value="debit">Afschrijvingen</option><option value="credit">Bijschrijvingen</option></select>
         <select aria-label="Klant filter" value={projectFilter} onChange={(event) => { setProjectFilter(event.target.value); setPage(1); }} className="rounded-xl border border-[#d7cdbf] bg-white px-3 py-2 text-sm"><option value="">Alle klanten</option>{data?.projects.map((project) => <option key={project.id} value={project.id}>{project.code === project.name ? project.name : `${project.code} · ${project.name}`}</option>)}</select>
         <select aria-label="Categorie filter" value={categoryFilter} onChange={(event) => { setCategoryFilter(event.target.value); setPage(1); }} className="rounded-xl border border-[#d7cdbf] bg-white px-3 py-2 text-sm"><option value="">Alle categorieën</option>{data?.categories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}</select>

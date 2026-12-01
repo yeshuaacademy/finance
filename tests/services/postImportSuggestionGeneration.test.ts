@@ -296,8 +296,8 @@ describe('post-import suggestion generation', () => {
     });
   });
 
-  describe('reliability uses actual scoreBasisPoints', () => {
-    it('displays actual score from prefill metadata', () => {
+  describe('review evidence labels are not probability scores', () => {
+    it('shows the match method rather than a numerical score', () => {
       const item = makeReviewItem({
         prefill: {
           source: 'OWNER_HISTORY_V2',
@@ -310,11 +310,12 @@ describe('post-import suggestion generation', () => {
         deterministicStatus: 'finalized',
       });
       const reliability = getReviewReliability(item);
-      expect(reliability.score).toBe(72);
+      expect(reliability.label).toBe('Historische omschrijving');
+      expect(reliability).not.toHaveProperty('score');
       expect(reliability.band).toBe('green');
     });
 
-    it('falls back to band default when no scoreBasisPoints available', () => {
+    it('reports when no proposal is filled in', () => {
       const item = makeReviewItem({
         prefill: {
           source: 'NONE',
@@ -328,11 +329,11 @@ describe('post-import suggestion generation', () => {
         alternatives: [],
       });
       const reliability = getReviewReliability(item);
-      expect(reliability.score).toBeNull();
+      expect(reliability.label).toBe('Geen voorstel ingevuld');
       expect(reliability.band).toBe('gray');
     });
 
-    it('uses actual score even for amber band', () => {
+    it('identifies a historical suggestion in the existing amber group', () => {
       const item = makeReviewItem({
         prefill: {
           source: 'OWNER_HISTORY_V2',
@@ -345,7 +346,8 @@ describe('post-import suggestion generation', () => {
         alternatives: [makeAlternative({ confidence: 'OVERALL' })],
       });
       const reliability = getReviewReliability(item);
-      expect(reliability.score).toBe(45);
+      expect(reliability.label).toBe('Historische suggestie');
+      expect(reliability).not.toHaveProperty('score');
       expect(reliability.band).toBe('amber');
     });
   });
