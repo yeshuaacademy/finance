@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import toast from 'react-hot-toast';
+import { useLedger } from '@/context/ledger-context';
 import { FinanceAppFrame } from '@/ui/FinanceAppFrame';
 import {
   canConfirmReviewRow,
@@ -305,6 +306,7 @@ function ReviewRow({
 }
 
 export default function FinanceReviewPage() {
+  const { refreshLedger } = useLedger();
   const [data, setData] = useState<EvidenceRichReviewResponse | null>(null);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<PageSize>(25);
@@ -336,6 +338,10 @@ export default function FinanceReviewPage() {
       setLoading(false);
     }
   }, [page, pageSize, confidence, direction, projectFilter, categoryFilter, stateFilter]);
+
+  const refreshAfterConfirm = useCallback(async () => {
+    await Promise.all([load(), refreshLedger()]);
+  }, [load, refreshLedger]);
 
   const createProjectOption = useCallback(async (name: string): Promise<ReviewProjectOption> => {
     const item = await createReferenceProject({ code: name, name });
@@ -400,7 +406,7 @@ export default function FinanceReviewPage() {
       {!loading && data && data.pagination.totalItems === 0 ? <EmptyReviewState /> : null}
       {data && data.pagination.totalItems > 0 ? (
         <section className="rounded-2xl border border-[#ded5c8] bg-[#fbf8f2]">
-          {visibleTransactions.map((item) => <ReviewRow key={item.transactionId} item={item} categories={data.categories} projects={data.projects} transactionTypes={data.transactionTypes} onConfirmed={load} onCreateProject={createProjectOption} onCreateTransactionType={createTransactionTypeOption} onCreateCategory={createCategoryOption} />)}
+          {visibleTransactions.map((item) => <ReviewRow key={item.transactionId} item={item} categories={data.categories} projects={data.projects} transactionTypes={data.transactionTypes} onConfirmed={refreshAfterConfirm} onCreateProject={createProjectOption} onCreateTransactionType={createTransactionTypeOption} onCreateCategory={createCategoryOption} />)}
           {!visibleTransactions.length ? <div className="p-8 text-center text-sm text-[#6f6253]">Geen transacties op deze pagina voldoen aan de filters.</div> : null}
         </section>
       ) : null}

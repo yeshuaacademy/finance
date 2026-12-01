@@ -12,6 +12,7 @@ import {
   filterTransactionsByMonth,
   formatEuro,
   getLedgerCategoryLabel,
+  getMonthLabelForKey,
   getLastCompletedMonthKey,
   parseLedgerDate,
   resolveActiveMonth,
@@ -270,12 +271,17 @@ function SmallStat({ label, value }: { label: string; value: string }) {
   );
 }
 
-export default function FinanceLedgerPage() {
+export default function FinanceLedgerPage({ initialPeriod }: { initialPeriod?: string }) {
   const { transactions, summary } = useLedger();
 
-  const monthOptions = useMemo<MonthOption[]>(() => buildMonthOptions(transactions), [transactions]);
+  const monthOptions = useMemo<MonthOption[]>(() => {
+    const options = buildMonthOptions(transactions);
+    if (!initialPeriod || options.some(({ key }) => key === initialPeriod)) return options;
+    return [...options, { key: initialPeriod, label: getMonthLabelForKey(initialPeriod) }]
+      .sort((a, b) => b.key.localeCompare(a.key));
+  }, [initialPeriod, transactions]);
 
-  const [selectedMonth, setSelectedMonth] = useState(() => getLastCompletedMonthKey());
+  const [selectedMonth, setSelectedMonth] = useState(() => initialPeriod ?? getLastCompletedMonthKey());
   const activeMonth = resolveActiveMonth(monthOptions, selectedMonth);
 
   const monthTransactions = useMemo(() => filterTransactionsByMonth(transactions, activeMonth), [activeMonth, transactions]);

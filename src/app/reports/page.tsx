@@ -18,5 +18,7 @@ const parseMonth = (value?: string): number | null => {
 };
 
 export default function ReportsPage({ searchParams }: ReportsPageProps) {
-  return <FinanceReportsPage initialYear={parseYear(searchParams?.year)} initialMonth={parseMonth(searchParams?.month)} />;
+  const initialYear = parseYear(searchParams?.year);
+  const initialMonth = parseMonth(searchParams?.month);
+  return <FinanceReportsPage key={String(initialYear) + '-' + String(initialMonth)} initialYear={initialYear} initialMonth={initialMonth} />;
 }

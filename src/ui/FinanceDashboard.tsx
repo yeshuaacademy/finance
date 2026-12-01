@@ -4,12 +4,13 @@ import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
 import { useLedger } from '@/context/ledger-context';
 import { FinanceAppFrame } from '@/ui/FinanceAppFrame';
+import { MonthlyCloseGuide } from '@/ui/MonthlyCloseGuide';
+import { buildMonthOptions, getLastCompletedMonthKey, type MonthOption } from '@/helpers/ledger-page';
 import {
   buildDashboardSummary,
   calculateMoneyFlowHeight,
   formatDashboardEuro,
   formatDashboardImportDate,
-  isDashboardPeriodReady,
   type DashboardBreakdownItem,
 } from '@/helpers/dashboard-summary';
 import { fetchImportBatches, getImportBatchDownloadUrl, type ImportBatchSummary } from '@/libs/api';
@@ -19,22 +20,19 @@ type MoneyTone = 'neutral' | 'income' | 'expense' | 'review';
 const formatEuro = formatDashboardEuro;
 const formatImportDate = formatDashboardImportDate;
 
-function PageHeader({ monthLabel, reportHref }: { monthLabel: string; reportHref: string }) {
+function PageHeader({ monthKey, monthOptions, onMonthChange }: { monthKey: string; monthOptions: MonthOption[]; onMonthChange: (monthKey: string) => void }) {
   return (
     <header className="mb-6 flex flex-col gap-4 rounded-[2rem] border border-[#ded5c8] bg-[#fbf8f2] p-5 shadow-[0_24px_70px_rgba(87,67,45,0.08)] md:flex-row md:items-center md:justify-between">
       <div>
         <p className="text-sm font-medium text-[#7d6d5a]">Dashboard</p>
         <h2 className="mt-1 text-3xl font-semibold tracking-[-0.05em] text-[#251f1a] md:text-4xl">Financieel overzicht</h2>
       </div>
-      <div className="flex flex-wrap items-center gap-3">
-        <span className="rounded-2xl border border-[#ded5c8] bg-[#f5f1ea] px-4 py-3 text-sm font-semibold capitalize text-[#574b3f]">{monthLabel}</span>
-        <Link className="rounded-2xl border border-[#ded5c8] bg-[#fbf8f2] px-5 py-3 text-sm font-semibold text-[#574b3f]" href={reportHref}>
-          Maandrapport
-        </Link>
-        <Link className="rounded-2xl bg-[#1f5f4a] px-5 py-3 text-sm font-semibold text-[#fbf8f2] shadow-[0_14px_35px_rgba(31,95,74,0.22)]" href="/ledger#importeren">
-          ING-export importeren
-        </Link>
-      </div>
+      <label className="flex items-center gap-2 text-sm font-semibold text-[#574b3f]">
+        Maand
+        <select value={monthKey} onChange={(event) => onMonthChange(event.target.value)} className="rounded-2xl border border-[#ded5c8] bg-[#f5f1ea] px-4 py-3 text-sm font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#1f5f4a]">
+          {monthOptions.map(({ key, label }) => <option key={key} value={key}>{label}</option>)}
+        </select>
+      </label>
     </header>
   );
 }
@@ -152,51 +150,6 @@ function LatestImportCard({ latestImport }: { latestImport: ImportBatchSummary |
   );
 }
 
-function ImportStatusCard({ total, reviewCount, autoCategorized }: { total: number; reviewCount: number; autoCategorized: number }) {
-  const ready = isDashboardPeriodReady(total, reviewCount);
-
-  return (
-    <article className="rounded-[1.75rem] border border-[#ded5c8] bg-[#fbf8f2] p-5 shadow-[0_18px_55px_rgba(87,67,45,0.07)]">
-      <h3 className="text-lg font-semibold tracking-[-0.03em]">Maandstatus</h3>
-      <div className="mt-5 rounded-[1.5rem] bg-[#edf5ec] p-5">
-        <p className="text-sm font-semibold text-[#1f5f4a]">Transacties geladen</p>
-        <p className="mt-3 text-3xl font-semibold tracking-[-0.05em]">{total}</p>
-        <p className="mt-1 text-sm text-[#4d6c57]">transacties in het overzicht</p>
-      </div>
-      <div className="mt-4 grid grid-cols-2 gap-3">
-        <div className="rounded-2xl bg-[#f5f1ea] p-4">
-          <p className="text-2xl font-semibold">{autoCategorized}</p>
-          <p className="text-sm text-[#7d6d5a]">automatisch</p>
-        </div>
-        <div className="rounded-2xl bg-[#f5e9c8] p-4">
-          <p className="text-2xl font-semibold">{reviewCount}</p>
-          <p className="text-sm text-[#7a5512]">nog te beoordelen</p>
-        </div>
-      </div>
-      <div className={`mt-4 rounded-2xl p-4 text-sm ${ready ? 'bg-[#edf5ec] text-[#1f5f4a]' : 'bg-[#fff7df] text-[#7a5512]'}`}>
-        {ready ? 'Deze maand is klaar voor controle in Rapporten.' : 'Rond eerst de open transacties af voordat je de maand gebruikt voor rapportage.'}
-      </div>
-      <div className="mt-4 grid gap-3 sm:grid-cols-2">
-        <Link href="/review" className="rounded-2xl border border-[#ded5c8] bg-[#fbf8f2] px-4 py-3 text-center text-sm font-semibold text-[#574b3f]">Beoordelen</Link>
-        <Link href="/reports" className="rounded-2xl bg-[#1f5f4a] px-4 py-3 text-center text-sm font-semibold text-[#fbf8f2]">Rapport openen</Link>
-      </div>
-    </article>
-  );
-}
-
-function EmptyState() {
-  return (
-    <section className="rounded-[2rem] border border-dashed border-[#d7cabb] bg-[#fbf8f2] p-8 text-center shadow-[0_24px_70px_rgba(87,67,45,0.08)]">
-      <p className="text-sm font-semibold uppercase tracking-[0.18em] text-[#8a7965]">Nog geen transacties</p>
-      <h3 className="mx-auto mt-3 max-w-2xl text-3xl font-semibold tracking-[-0.05em] text-[#251f1a]">Importeer de eerste ING maandexport om het dashboard te vullen.</h3>
-      <p className="mx-auto mt-3 max-w-xl text-sm leading-6 text-[#6f6253]">De ING-export blijft de bron van waarheid. Dubbele transacties worden automatisch genegeerd en onbekende transacties komen in de beoordelingsrij.</p>
-      <Link href="/ledger#importeren" className="mt-6 inline-flex rounded-2xl bg-[#1f5f4a] px-5 py-3 text-sm font-semibold text-[#fbf8f2]">
-        ING-export importeren
-      </Link>
-    </section>
-  );
-}
-
 export default function FinanceDashboard() {
   const { transactions, summary } = useLedger();
   const [latestImport, setLatestImport] = useState<ImportBatchSummary | null>(null);
@@ -220,11 +173,17 @@ export default function FinanceDashboard() {
     };
   }, []);
 
-  const dashboard = useMemo(() => buildDashboardSummary(transactions), [transactions]);
+  const [selectedMonth, setSelectedMonth] = useState<string | null>(null);
+  const monthOptions = useMemo(() => buildMonthOptions(transactions), [transactions]);
+  const dashboard = useMemo(
+    () => buildDashboardSummary(transactions, { monthKey: selectedMonth ?? getLastCompletedMonthKey() }),
+    [selectedMonth, transactions],
+  );
 
   return (
-    <FinanceAppFrame reviewCount={summary.reviewCount} activeHref="/" showWorkflowHint>
-      <PageHeader monthLabel={dashboard.monthLabel} reportHref={dashboard.reportHref} />
+    <FinanceAppFrame reviewCount={summary.reviewCount} activeHref="/">
+      <PageHeader monthKey={dashboard.monthKey} monthOptions={monthOptions} onMonthChange={setSelectedMonth} />
+      <MonthlyCloseGuide monthKey={dashboard.monthKey} transactionCount={dashboard.monthTransactions.length} reviewCount={dashboard.reviewCount} reportHref={dashboard.reportHref} />
       {transactions.length ? (
         <>
           <section className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
@@ -236,10 +195,6 @@ export default function FinanceDashboard() {
 
           <section className="mt-6 grid gap-6 xl:grid-cols-[1fr_0.9fr]">
             <MoneyFlowChart income={dashboard.income} expenses={dashboard.expenses} />
-            <ImportStatusCard total={dashboard.monthTransactions.length} reviewCount={dashboard.reviewCount} autoCategorized={dashboard.autoCategorized} />
-          </section>
-
-          <section className="mt-6">
             <LatestImportCard latestImport={latestImport} />
           </section>
 
@@ -249,7 +204,7 @@ export default function FinanceDashboard() {
           </section>
         </>
       ) : (
-        <EmptyState />
+        <LatestImportCard latestImport={latestImport} />
       )}
     </FinanceAppFrame>
   );

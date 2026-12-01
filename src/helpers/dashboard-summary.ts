@@ -108,10 +108,11 @@ export const buildDashboardSummary = (
   transactions: LedgerTransaction[],
   options: {
     now?: Date;
+    monthKey?: string;
     monthFormatter?: Intl.DateTimeFormat;
   } = {},
 ): DashboardSummary => {
-  const monthKey = getLatestMonthKey(transactions, options.now);
+  const monthKey = options.monthKey ?? getLatestMonthKey(transactions, options.now);
   const monthTransactions = transactions.filter((transaction) => {
     const date = getTransactionDate(transaction);
     const key = `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}`;

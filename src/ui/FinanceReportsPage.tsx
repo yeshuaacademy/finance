@@ -115,7 +115,7 @@ function ReadinessOk({ label }: { label: string }) {
   );
 }
 
-function MonthlySendPanel({ year, month }: { year: number; month: number | null }) {
+function MonthlySendPanel({ year, month }: { year: number; month: number }) {
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [showConfirm, setShowConfirm] = useState(false);
@@ -124,7 +124,7 @@ function MonthlySendPanel({ year, month }: { year: number; month: number | null 
   const [readinessLoading, setReadinessLoading] = useState(false);
   const [closeLoading, setCloseLoading] = useState(false);
   const [closeMessage, setCloseMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
-  const [showCloseConfirm, setShowCloseConfirm] = useState(false);
+  const [refreshVersion, setRefreshVersion] = useState(0);
   const [periodPreviews, setPeriodPreviews] = useState<Array<{
     statementPeriodId: string;
     accountIdentifier: string;
@@ -132,11 +132,10 @@ function MonthlySendPanel({ year, month }: { year: number; month: number | null 
     periodEnd: string;
     closeControlHash: string | null;
     preview: { status: string; closeEligible: boolean; blockers: string[] };
-    isClosed?: boolean;
+    isClosed: boolean;
   }> | null>(null);
 
   useEffect(() => {
-    if (!month) return;
     let cancelled = false;
     setReadinessLoading(true);
     setReadiness(null);
@@ -195,9 +194,7 @@ function MonthlySendPanel({ year, month }: { year: number; month: number | null 
     return () => {
       cancelled = true;
     };
-  }, [year, month]);
-
-  if (!month) return null;
+  }, [year, month, refreshVersion]);
 
   const allPeriodsAreClosed =
     periodPreviews !== null && periodPreviews.length > 0
@@ -256,15 +253,9 @@ function MonthlySendPanel({ year, month }: { year: number; month: number | null 
 
       setCloseMessage({
         type: 'success',
-        text: 'Periode is afgesloten. Ververs de pagina om alle perioden te sluiten en het rapport te versturen.',
+        text: 'Periode is afgesloten. De controles worden bijgewerkt.',
       });
-      setShowCloseConfirm(false);
-
-      // Refresh previews and readiness after a short delay
-      setTimeout(() => {
-        setReadinessLoading(true);
-        setPeriodPreviews(null);
-      }, 1000);
+      setRefreshVersion((version) => version + 1);
     } catch (err: unknown) {
       setCloseMessage({
         type: 'error',
@@ -276,8 +267,8 @@ function MonthlySendPanel({ year, month }: { year: number; month: number | null 
   };
 
   useEffect(() => {
-    if (!month) return;
     let cancelled = false;
+    setPeriodPreviews(null);
 
     fetch(`/api/reconciliation/statement-periods/close-preview?year=${year}&month=${month}`, {
       credentials: 'include',
@@ -286,14 +277,7 @@ function MonthlySendPanel({ year, month }: { year: number; month: number | null 
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
         if (cancelled) return;
-        if (data?.periods) {
-          setPeriodPreviews(
-            data.periods.map((p: any) => ({
-              ...p,
-              isClosed: p.preview?.status === 'CLOSED',
-            })),
-          );
-        }
+        if (Array.isArray(data?.periods)) setPeriodPreviews(data.periods);
       })
       .catch(() => {
         if (!cancelled) setPeriodPreviews(null);
@@ -302,7 +286,7 @@ function MonthlySendPanel({ year, month }: { year: number; month: number | null 
     return () => {
       cancelled = true;
     };
-  }, [year, month]);
+  }, [year, month, refreshVersion]);
 
   const handleSend = async () => {
     if (!canSend) return;
@@ -332,7 +316,7 @@ function MonthlySendPanel({ year, month }: { year: number; month: number | null 
   const yearMonth = `${year}-${String(month).padStart(2, '0')}`;
 
   return (
-    <section className="rounded-[2rem] border border-[#ded5c8] bg-[#fbf8f2] p-6 shadow-[0_24px_70px_rgba(87,67,45,0.08)]">
+    <section id="maandafsluiting" className="scroll-mt-6 rounded-[2rem] border border-[#ded5c8] bg-[#fbf8f2] p-6 shadow-[0_24px_70px_rgba(87,67,45,0.08)]">
       <div className="flex items-start justify-between gap-4">
         <div>
           <h3 className="text-2xl font-semibold tracking-[-0.04em]">Maandrapport</h3>
@@ -517,7 +501,11 @@ function MonthlySendPanel({ year, month }: { year: number; month: number | null 
 
 export default function FinanceReportsPage({ initialYear, initialMonth }: { initialYear?: number; initialMonth?: number | null }) {
   const { transactions, summary: ledgerSummary } = useLedger();
-  const years = useMemo(() => getReportYears(transactions), [transactions]);
+  const years = useMemo(() => {
+    const options = getReportYears(transactions);
+    if (!initialYear || options.includes(initialYear)) return options;
+    return [...options, initialYear].sort((a, b) => b - a);
+  }, [transactions, initialYear]);
   const initialPeriod = useMemo(
     () => normalizeInitialReportPeriod(years, initialYear, initialMonth),
     [initialMonth, initialYear, years],
@@ -551,7 +539,9 @@ export default function FinanceReportsPage({ initialYear, initialMonth }: { init
 
   const localSummary = useMemo(() => buildLocalReportSummary(transactions, year, month), [transactions, year, month]);
   const periodReviewCount = useMemo(() => getPeriodReviewCount(transactions, year, month), [transactions, year, month]);
-  const report = remoteSummary ?? localSummary;
+  const report = remoteSummary?.period.year === year && remoteSummary.period.month === month
+    ? remoteSummary
+    : localSummary;
   const periodLabel = getReportPeriodLabel(year, month, monthFormatter);
 
   return (
@@ -602,7 +592,7 @@ export default function FinanceReportsPage({ initialYear, initialMonth }: { init
           <BreakdownList title="Uitgaven" items={report.expensesByCategory} />
         </section>
 
-        {month && <MonthlySendPanel year={year} month={month} />}
+        {month && <MonthlySendPanel key={`${year}-${month}`} year={year} month={month} />}
 
         <ReportExplanation summary={report} />
       </div>
