@@ -67,7 +67,11 @@ export const parseHistoricalIngCsvStatement = (
         const rowNumber = rows.length + 2;
         if (!row || Object.values(row).every((value) => value == null || value === '')) return;
         const date = parseDate(row.Date);
-        if (!date) throw new Error(`Invalid or missing transaction date at row ${rowNumber}`);
+        if (!date) {
+          reject(new Error(`Invalid or missing transaction date at row ${rowNumber}`));
+          parser.destroy();
+          return;
+        }
         if (!discoveredPeriodStart || date < discoveredPeriodStart) {
           discoveredPeriodStart = date;
         }
@@ -75,7 +79,11 @@ export const parseHistoricalIngCsvStatement = (
           discoveredPeriodEnd = date;
         }
         const amount = applyDebitCredit(toMinorUnits(row['Amount (EUR)']), row['Debit/credit']);
-        if (amount == null) throw new Error(`Invalid or missing amount at row ${rowNumber}`);
+        if (amount == null) {
+          reject(new Error(`Invalid or missing amount at row ${rowNumber}`));
+          parser.destroy();
+          return;
+        }
         const paymentPurpose = toText(row['Notifications'] ?? row['Notification']);
         rows.push({
           rowNumber,
